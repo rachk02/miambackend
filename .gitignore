@@ -1,0 +1,40 @@
+# Dépendances
+node_modules/
+
+# Build TypeScript
+dist/
+
+# Variables d'environnement — ne jamais committer
+.env
+.env.*
+!.env.example
+
+# WhatsApp Web — sessions et cache Puppeteer/Chromium
+whatsapp-sessions/*
+.wwebjs_cache/*
+.wwebjs_auth/*
+
+# Fichiers uploadés (stockage local dev uniquement)
+uploads/*
+!uploads/.gitkeep
+
+# Logs
+*.log
+logs/
+npm-debug.log*
+
+# Tests — couverture
+coverage/
+
+# IDE / OS
+.DS_Store
+.idea/
+.vscode/
+Thumbs.db
+
+# Prisma — client généré (se régénère via prisma generate)
+node_modules/.prisma/
+
+# Déploiement
+.railway/
+.vercel/

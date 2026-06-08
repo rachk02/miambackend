@@ -1,0 +1,756 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model Abonnement {
+  id               String           @id @default(cuid())
+  userId           String
+  mode             ModeAbonnement   @default(AUTONOME)
+  statut           AbonnementStatus @default(ACTIF)
+  dateDebut        DateTime
+  dateFin          DateTime
+  joursRestants        Int
+  regleVersion         Int              @default(0)
+  repasValidations     Json             @default("[]")
+  autoRenouvellement   Boolean          @default(false)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  programmeId      String?
+  Programme        Programme?          @relation(fields: [programmeId], references: [id])
+  formuleId        String?
+  formule          ProgrammeFormule?   @relation(fields: [formuleId], references: [id])
+  User             User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  PlanRepas        PlanRepas[]
+
+  @@index([statut])
+  @@index([userId])
+  // NOTE: Partial unique index "abonnement_actif_unique" (userId WHERE statut='ACTIF') créé dans seed.ts
+}
+
+model Programme {
+  id                  String              @id @default(cuid())
+  slug                String              @unique
+  nom                 String
+  tagline             String?
+  description         String?
+  icon                String              @default("📦")
+  couleur             String              @default("#1f3817")
+  couleurFond         String              @default("#f0f7ed")
+  badge               String?
+  consultationRequise Boolean             @default(false)
+  actif               Boolean             @default(true)
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  Abonnements         Abonnement[]
+  formules            ProgrammeFormule[]
+  images              ProgrammeImage[]
+  messages            ProgrammeMessage[]
+  rappels             ProgrammeRappel[]
+  Pack                Pack?
+
+  @@index([actif])
+}
+
+model ProgrammeFormule {
+  id              String    @id @default(cuid())
+  programmeId     String
+  nom             String
+  description     String?
+  duree           Int       // en jours (ex: 5, 7, 21, 30)
+  prix            Int       // en FCFA
+  repasInclus      Int?      // nombre total de repas inclus (duree × categoriesRepas.length)
+  categoriesRepas  String[]  // ex: ["DEJEUNER","DINER"] ou ["PETIT_DEJEUNER","DEJEUNER","DINER"]
+  typeLivraison    String?   // "AUTONOME", "LIVRAISON"
+  lienWhatsapp    String?
+  ordre           Int       @default(0)
+  actif               Boolean          @default(true)
+  pathologiesActives  Boolean          @default(false)
+  pathologiesCibles   PathologieCible[] @default([])
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+  programme           Programme        @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  abonnements         Abonnement[]
+
+  formuleMenus        FormuleMenu[]
+  reglesPathologie    RegleSubstitutionPathologie[]
+
+  @@index([programmeId, actif])
+}
+
+model FormuleMenu {
+  id              String           @id @default(cuid())
+  formuleId       String
+  menuId          String
+  pathologieCible PathologieCible  @default(TOUS)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  Formule         ProgrammeFormule @relation(fields: [formuleId], references: [id], onDelete: Cascade)
+  Menu            Menu             @relation(fields: [menuId], references: [id], onDelete: Cascade)
+
+  @@unique([formuleId, menuId, pathologieCible])
+  @@index([formuleId, pathologieCible])
+}
+
+model RegleSubstitutionPathologie {
+  id              String           @id @default(cuid())
+  pathologieCible PathologieCible
+  menuExcluId     String
+  menuSubstitueId String?
+  formuleId       String?
+  description     String?
+  actif           Boolean          @default(true)
+  version         Int              @default(1)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  menuExclu       Menu             @relation("exclusion", fields: [menuExcluId], references: [id])
+  menuSubstitue   Menu?            @relation("substitution", fields: [menuSubstitueId], references: [id])
+  Formule         ProgrammeFormule? @relation(fields: [formuleId], references: [id], onDelete: Cascade)
+
+  @@index([pathologieCible])
+  @@index([formuleId])
+  @@index([menuExcluId])
+}
+
+model ProgrammeImage {
+  id          String    @id @default(cuid())
+  programmeId String
+  url         String
+  leg         String?   // "hero", "card", "gallery"
+  ordre       Int       @default(0)
+  createdAt   DateTime  @default(now())
+  programme   Programme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+
+  @@index([programmeId])
+}
+
+model ProgrammeMessage {
+  id          String    @id @default(cuid())
+  programmeId String
+  declencheur String    // "SOUSCRIPTION", "RAPPEL_J-7", "EXPIRATION", "PAIEMENT_OK", "RENOUVELLEMENT"
+  canal       String    // "EMAIL", "WHATSAPP"
+  sujet       String?
+  corps       String
+  createdAt   DateTime  @default(now())
+  programme   Programme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+
+  @@index([programmeId, declencheur])
+}
+
+model ProgrammeRappel {
+  id          String    @id @default(cuid())
+  programmeId String
+  declencheur String    // "J-7", "J-3", "J-1", "J+0"
+  canal       String    // "EMAIL", "WHATSAPP"
+  messageId   String?   // référence au ProgrammeMessage
+  createdAt   DateTime  @default(now())
+  programme   Programme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+
+  @@index([programmeId])
+}
+
+model Article {
+  id        String          @id @default(cuid())
+  titre     String
+  slug      String          @unique
+  contenu   String
+  extrait   String?
+  image     String?
+  publie    Boolean         @default(false)
+  auteurId  String
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  User      User            @relation(fields: [auteurId], references: [id], onDelete: Cascade)
+  sources   ArticleSource[]
+
+  @@index([publie])
+}
+
+model ArticleSource {
+  id         String           @id @default(cuid())
+  articleId  String
+  url        String
+  plateforme PlateformeSource
+  createdAt  DateTime         @default(now())
+  article    Article          @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@index([articleId])
+}
+
+model Avis {
+  id          String   @id @default(cuid())
+  userId      String
+  produitId   String
+  note        Int
+  titre       String?
+  commentaire String?
+  verifie     Boolean  @default(false)
+  utilesCount Int      @default(0)
+  createdAt   DateTime @default(now())
+  Produit     Produit  @relation(fields: [produitId], references: [id], onDelete: Cascade)
+  User        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, produitId])
+}
+
+model Commande {
+  id              String       @id @default(cuid())
+  userId          String?
+  telephoneInvite String?
+  numeroFacture   String?      @unique
+  menuId          String?
+  type            CommandType
+  statut          OrderStatus  @default(EN_ATTENTE)
+  notes           String?
+  modePaiement    PaymentMode?
+  montant         Int
+  items           Json
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  Menu            Menu?        @relation(fields: [menuId], references: [id])
+  User            User?        @relation(fields: [userId], references: [id])
+
+  @@index([statut])
+  @@index([telephoneInvite])
+  @@index([userId])
+  @@index([userId, statut])
+}
+
+model Menu {
+  id          String       @id @default(cuid())
+  nom         String
+  description String?
+  categorie   MealCategory
+  prix        Int
+  image       String?
+  disponible  Boolean      @default(true)
+  isSpecial   Boolean      @default(false)
+  contenu     Json
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  Commande           Commande[]
+  PlanRepas          PlanRepas[]
+  formuleMenus       FormuleMenu[]
+  reglesExclusion    RegleSubstitutionPathologie[] @relation("exclusion")
+  reglesSubstitution RegleSubstitutionPathologie[] @relation("substitution")
+  menusJour          MenuDuJourAdmin[]
+
+  @@index([categorie])
+  @@index([disponible])
+}
+
+model MenuDuJourAdmin {
+  id        String      @id @default(cuid())
+  date      String      // "YYYY-MM-DD"
+  categorie MealCategory
+  menuId    String
+  Menu      Menu        @relation(fields: [menuId], references: [id])
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@index([date, categorie])
+  @@index([date])
+}
+
+model Recette {
+  id               String           @id @default(cuid())
+  slug             String           @unique
+  titre            String
+  sousTitre        String?
+  intro            String?
+  image            String?
+  emoji            String?          @default("🍲")
+  couleurFond      String?          @default("#fff0c9")
+  typeRepas        RecipeMealType   @default(DEJEUNER)
+  cuisine          String?
+  portions         Int              @default(2)
+  tempsPrepa       Int?
+  tempsCuisson     Int?
+  totalTemps       Int?
+  difficulte       Int?             @default(1)
+  coutEstime       Int?
+  miamScore        String?          @default("A")
+  etapes           Json?            // body_steps: [{ n: 1, title: "...", description: "..." }]
+  astuceChef       String?
+  auteurId         String?
+  valideParId      String?
+  statut           RecipeStatus     @default(DRAFT)
+  publieLe         DateTime?
+  isFeatured       Boolean          @default(false)
+  vues             Int              @default(0)
+  tags             String[]
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  ingredients      RecetteIngredient[]
+  Nutrition        RecetteNutrition?
+
+  @@index([typeRepas])
+  @@index([statut])
+}
+
+model Ingredient {
+  id               String           @id @default(cuid())
+  slug             String           @unique
+  nom              String
+  categorie        IngredientCategory @default(AUTRE)
+  uniteParDefaut   String?
+  kcal_100g        Float?
+  proteines_100g   Float?
+  glucides_100g    Float?
+  lipides_100g     Float?
+  fibres_100g      Float?
+  isLocal          Boolean          @default(false)
+  RecetteIngredients RecetteIngredient[]
+}
+
+model RecetteIngredient {
+  id               String           @id @default(cuid())
+  recetteId        String
+  ingredientId     String
+  quantite         Float?
+  unite            String?
+  note             String?
+  isOptionnel      Boolean          @default(false)
+  groupe           String?          // ex: "Pour la marinade"
+  Recette          Recette          @relation(fields: [recetteId], references: [id], onDelete: Cascade)
+  Ingredient       Ingredient       @relation(fields: [ingredientId], references: [id])
+
+  @@index([recetteId])
+}
+
+model RecetteNutrition {
+  recetteId        String           @id
+  kcal_portion     Float?
+  proteines        Float?
+  glucides         Float?
+  lipides          Float?
+  fibres           Float?
+  Recette          Recette          @relation(fields: [recetteId], references: [id], onDelete: Cascade)
+}
+
+enum RecipeMealType {
+  PETIT_DEJ
+  DEJEUNER
+  DINER
+  SNACK
+  DESSERT
+  BOISSON
+}
+
+enum RecipeStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum IngredientCategory {
+  PROTEINE
+  FECULENT
+  LEGUME
+  FRUIT
+  MATIERE_GRASSE
+  CONDIMENT
+  LAITIER
+  AUTRE
+}
+
+model DiagnosticRapide {
+  id              String   @id @default(cuid())
+  pathologies     Json     // { hypertension: boolean, diabete: boolean, hyHypertensionYears: string, hyDiabeteYears: string }
+  morphologie     String   // "NORMAL", "SURPOIDS", "OBESE"
+  eauQuotidienne  Int      // En ml (250, 500, 1000, 1500)
+  fruitsJours     Int
+  legumesAssiette Int      // 0, 25, 50, 100
+  sportMinutes    Int      // 0, 20, 60
+  createdAt       DateTime @default(now())
+}
+
+model NewsletterSubscriber {
+  id            String            @id @default(cuid())
+  email         String            @unique
+  nom           String?
+  token         String            @unique
+  actif         Boolean           @default(true)
+  source        SubscriberSource
+  userId        String?
+  desabonneLe   DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  User          User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([actif])
+  @@index([email])
+  @@index([source])
+}
+
+model Notification {
+  id         String    @id @default(cuid())
+  userId     String?
+  destGuest  String?   // email, phone ou "broadcast" pour les envois sans compte
+  type       NotifType
+  categorie  String?
+  titre      String
+  message    String
+  lu         Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  User       User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([lu])
+  @@index([userId])
+  @@index([userId, lu])
+  @@index([createdAt])
+}
+
+model Pack {
+  id                  String    @id @default(cuid())
+  slug                String    @unique
+  nom                 String
+  tagline             String
+  description         String
+  icon                String    @default("📦")
+  couleur             String    @default("#1f3817")
+  couleurFond         String    @default("#f0f7ed")
+  badge               String?
+  avantages           String[]
+  menuSample          String[]
+  ideal               String
+  consultationRequise Boolean   @default(false)
+  actif               Boolean   @default(true)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  options             Json?
+  packType            PackType  @unique
+  programmeId         String?   @unique
+  Programme           Programme? @relation(fields: [programmeId], references: [id])
+}
+
+model Lead {
+  id         String      @id @default(cuid())
+  profil     ProfileType
+  objectif   String?
+  pathologie String?
+  contact    String?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@index([createdAt])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+  User      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model PlanRepas {
+  id           String       @id @default(cuid())
+  abonnementId String
+  jour         Int
+  menuId       String?      // null = menu non encore assigné pour ce repas
+  categorie    MealCategory
+  valide            Boolean      @default(false)
+  regleAppliqueeId  String?      // traçabilité: quelle règle a causé la substitution
+  menuOriginalId    String?      // menu original avant substitution (null si pas de substitution)
+  createdAt         DateTime     @default(now())
+  Abonnement        Abonnement   @relation(fields: [abonnementId], references: [id], onDelete: Cascade)
+  Menu              Menu?        @relation(fields: [menuId], references: [id])
+
+  @@unique([abonnementId, jour, categorie])
+  @@index([menuId])
+}
+
+model Poids {
+  id        String   @id @default(cuid())
+  userId    String
+  valeur    Float
+  date      DateTime @default(now())
+  createdAt DateTime @default(now())
+  User      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Produit {
+  id                   String          @id @default(cuid())
+  nom                  String
+  description          String?
+  categorie            ProductCategory
+  tags                 String[]
+  prix                 Int
+  prixPromo            Int?
+  image                String?
+  images               String[]
+  disponible           Boolean         @default(true)
+  stock                Int             @default(0)
+  valeurNutritionnelle Json?
+  composition          Json?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+  Avis                 Avis[]
+}
+
+model ProfilNutritionnel {
+  id              String            @id @default(cuid())
+  userId          String            @unique
+  profil          ProfileType
+  objectif        String?
+  pathologie      String?
+  pathologiesCibles String[]       @default([])
+  tempsCuisine    String?
+  taille          Float?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  User            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ReponseQuestion ReponseQuestion[]
+}
+
+model ReponseQuestion {
+  id                 String             @id @default(cuid())
+  profilId           String
+  questionKey        String
+  reponse            String
+  createdAt          DateTime           @default(now())
+  ProfilNutritionnel ProfilNutritionnel @relation(fields: [profilId], references: [id], onDelete: Cascade)
+}
+
+model Temoignage {
+  id        String   @id @default(cuid())
+  texte     String?
+  image     String?
+  actif     Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  nom         String   @unique
+  description String?
+  permissions String[]
+  isSystem    Boolean  @default(false)
+  couleur     String   @default("#1f3817")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  User        User[]
+
+  @@index([nom])
+}
+
+model User {
+  id                 String               @id @default(cuid())
+  email              String               @unique
+  password           String
+  nom                String?
+  telephone          String?
+  photoUrl           String?
+  roleId             String?
+  Role               Role?                @relation(fields: [roleId], references: [id])
+  permissionOverlays String[]             @default([])
+  bloque             Boolean              @default(false)
+  tokenVersion       Int                  @default(0)
+  deletedAt          DateTime?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  Abonnement         Abonnement[]
+  Article            Article[]
+  Avis               Avis[]
+  Commande           Commande[]
+  Notification       Notification[]
+  PasswordResetToken PasswordResetToken[]
+  Poids              Poids[]
+  ProfilNutritionnel ProfilNutritionnel?
+  NewsletterSubscribers NewsletterSubscriber[]
+  UserPreferences    UserPreferences?
+  PushSubscriptions  PushSubscription[]
+
+  @@index([roleId])
+}
+
+model UserPreferences {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  theme            String   @default("auto")
+  unitesMesure     String   @default("metric")
+  langue           String   @default("fr")
+  emailActif       Boolean  @default(true)
+  whatsappActif    Boolean  @default(true)
+  inAppActif       Boolean  @default(true)
+  notifCommandes   Boolean  @default(true)
+  notifAbonnement  Boolean  @default(true)
+  notifRappelRepas Boolean  @default(true)
+  notifNouveaux    Boolean  @default(true)
+  newsletterActif  Boolean  @default(true)
+  consentAnalytics Boolean  @default(false)
+  consentMarketing Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  User             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum AbonnementStatus {
+  ACTIF
+  EXPIRE
+  ANNULE
+  SUSPENDU
+}
+
+enum CommandType {
+  REPAS
+  PRODUIT
+  ABONNEMENT
+  MIXTE
+}
+
+enum PathologieCible {
+  TOUS
+  DIABETE
+  HYPERTENSION
+  CHOLESTEROL
+  SURPOIDS
+}
+
+enum MealCategory {
+  PETIT_DEJEUNER
+  DEJEUNER
+  DINER
+  COLLATION
+}
+
+enum ModeAbonnement {
+  AUTONOME
+  LIVRAISON
+}
+
+enum NotifType {
+  EMAIL
+  WHATSAPP
+  IN_APP
+}
+
+enum OrderStatus {
+  EN_ATTENTE
+  CONFIRME
+  EN_PREPARATION
+  LIVRE
+  ANNULE
+}
+
+enum PackType {
+  DETOX_MINCEUR
+  SANTE
+  MAINTIEN
+}
+
+enum PaymentMode {
+  ORANGE_MONEY
+  MOOV_MONEY
+}
+
+enum ProductCategory {
+  CEREALES
+  BOISSONS
+  SANTE
+  FRAIS
+  EPICES
+}
+
+enum SubscriberSource {
+  INSCRIPTION
+  ADMIN
+  COMMANDE
+}
+
+enum ProfileType {
+  MINCEUR
+  RE_EQUILIBRAGE
+  SANTE
+  PRATICITE
+  MOTIVATION
+  APPRENTISSAGE
+  MAINTIEN
+}
+
+enum PlateformeSource {
+  FACEBOOK
+  INSTAGRAM
+  X
+  TIKTOK
+  WHATSAPP_CHANNEL
+  LINKEDIN
+  YOUTUBE
+  MEDIUM
+  AUTRE
+}
+
+// UserRole supprimé — remplacé par le modèle Role (RBAC complet)
+
+enum MediaType {
+  IMAGE
+  VIDEO
+}
+
+enum GalerieTag {
+  ATELIER_CUISINE
+  EVENEMENT
+  CLIENT
+  PREPARATION
+  EQUIPE
+  PRESSE
+}
+
+model GalerieBanner {
+  id            String      @id @default(cuid())
+  titre         String
+  description   String?
+  actif         Boolean     @default(true)
+  ordre         Int         @default(0)
+  dateEvenement DateTime?
+  lieu          String?
+  auteur        String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  medias        GalerieMedia[]
+
+  @@index([actif, ordre])
+}
+
+model GalerieMedia {
+  id            String      @id @default(cuid())
+  type          MediaType
+  url           String
+  thumbnail     String?
+  titre         String?       // caption spécifique au média (optionnel)
+  description   String?       // description spécifique au média
+  tags          GalerieTag[]
+  ordre         Int           @default(0)
+  createdAt     DateTime      @default(now())
+
+  bannerId      String
+  banner        GalerieBanner @relation(fields: [bannerId], references: [id], onDelete: Cascade)
+
+  @@index([bannerId, ordre])
+  @@index([type])
+}
+
+model PushSubscription {
+  id          String   @id @default(cuid())
+  userId      String?  // null = abonnement anonyme (visiteur)
+  user        User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint    String   @unique // URL unique du service worker
+  p256dh      String   // Clé publique du navigateur
+  auth        String   // Secret d'authentification
+  userAgent   String?  // Pour debug
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+}
